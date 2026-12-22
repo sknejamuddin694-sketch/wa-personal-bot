@@ -1,0 +1,17 @@
+{
+  "name": "wa-personal-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Private WhatsApp personal bot dashboard using Node.js, Express, Socket.IO and Baileys",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20.0.0" },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.18",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "express-session": "^1.18.1",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.1"
+  }
+}
