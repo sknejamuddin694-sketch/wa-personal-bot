@@ -43,4 +43,4 @@ $("connectBtn").addEventListener("click", async () => { $("connectBtn").disabled
 $("disconnectBtn").addEventListener("click", async () => { if (!confirm("Log out this WhatsApp session? You will need to link it again.")) return; try { await api("/api/disconnect", { method: "POST", body: "{}" }); } catch (e) { alert(e.message); } });
 $("saveReply").addEventListener("click", async () => { try { const data = await api("/api/autoreply", { method: "POST", body: JSON.stringify({ enabled: $("autoToggle").checked, message: $("replyMessage").value }) }); $("replyFeedback").textContent = "Settings saved."; renderStatus({ autoReply: data.autoReply, connected: $("connectionText").textContent === "Connected" }); } catch (e) { $("replyFeedback").textContent = e.message; } });
 $("logoutBtn").addEventListener("click", async () => { await api("/api/logout", { method: "POST", body: "{}" }).catch(() => {}); location.reload(); });
-api("/api/status").then(showDashboard).catch(() => {});
+showDashboard();
