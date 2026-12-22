@@ -1,7 +1,7 @@
 require("dotenv").config();
 const express=require("express"),http=require("http"),session=require("express-session");
 const {Server}=require("socket.io"),QRCode=require("qrcode"),path=require("path"),fs=require("fs"),crypto=require("crypto");
-const {default:makeWASocket,useMultiFileAuthState,DisconnectReason}=require("@whiskeysockets/baileys");
+const {default:makeWASocket,useMultiFileAuthState,DisconnectReason,fetchLatestBaileysVersion}=require("@whiskeysockets/baileys");
 const app=express(),server=http.createServer(app),io=new Server(server);
 const PORT=Number(process.env.PORT||3000),HOST=process.env.HOST||"0.0.0.0";
 app.set("trust proxy",1);app.use(express.json({limit:"20kb"}));
@@ -23,7 +23,8 @@ async function start(a){
  try{
   const folder=path.join(AUTH,a.id);fs.mkdirSync(folder,{recursive:true});
   const {state,saveCreds}=await useMultiFileAuthState(folder);
-  a.sock=makeWASocket({auth:state,printQRInTerminal:false,browser:["WA Control Panel","Chrome","1.0"],markOnlineOnConnect:false,syncFullHistory:false});
+  const {version}=await fetchLatestBaileysVersion();
+  a.sock=makeWASocket({auth:state,version,printQRInTerminal:false,browser:["Ubuntu","Chrome","20.0.0"],markOnlineOnConnect:false,syncFullHistory:false,connectTimeoutMs:60000,defaultQueryTimeoutMs:60000});
   a.sock.ev.on("creds.update",saveCreds);
   a.sock.ev.on("connection.update",async({connection,lastDisconnect,qr})=>{
    if(qr){a.qr=await QRCode.toDataURL(qr);io.emit("qr",{accountId:a.id,qr:a.qr});}
@@ -42,7 +43,17 @@ app.post("/api/accounts",(_q,s)=>{
 app.post("/api/accounts/:id/pairing-code",async(q,s)=>{
  const a=registry.get(q.params.id);if(!a)return s.status(404).json({error:"Account not found"});
  const phone=String(q.body.phoneNumber||"").replace(/\D/g,"");if(!/^\d{8,15}$/.test(phone))return s.status(400).json({error:"Use country code and number, digits only."});
- try{await start(a);if(!a.sock)throw Error("WhatsApp socket is not ready. Please retry in a few seconds.");let code,lastError;for(let attempt=0;attempt<4&&!code;attempt++){await new Promise(resolve=>setTimeout(resolve,1500));try{code=await a.sock.requestPairingCode(phone)}catch(err){lastError=err;if(attempt===3)throw err}}if(!code)throw(lastError||new Error("Could not generate pairing code"));a.qr=null;log(a,"Pairing code generated.");s.json({ok:true,code,accountId:a.id})}catch(e){log(a,"Pairing code failed: "+e.message);s.status(502).json({ok:false,error:"Pairing code failed: "+(e.message||"WhatsApp connection unavailable")+". Please wait a few seconds and try again."})}
+ try{
+  if(a.sock){try{a.sock.end(undefined)}catch{}a.sock=null;a.connecting=false;a.connected=false;}
+  await start(a);
+  if(!a.sock)throw Error("WhatsApp socket did not start.");
+  const sock=a.sock,deadline=Date.now()+30000;
+  while(Date.now()<deadline&&!sock.ws?.isOpen){if(a.sock!==sock)throw Error("WhatsApp socket restarted. Retry once.");await new Promise(resolve=>setTimeout(resolve,250));}
+  if(!sock.ws?.isOpen)throw Error("WhatsApp server connection timed out. Please retry.");
+  const code=await sock.requestPairingCode(phone);
+  a.qr=null;log(a,"Pairing code generated for phone ending "+phone.slice(-4)+".");
+  s.json({ok:true,code,accountId:a.id});
+ }catch(e){log(a,"Pairing code failed: "+e.message);s.status(502).json({ok:false,error:"WhatsApp connection failed: "+(e.message||"unknown error")+". Wait 15 seconds and request a fresh code."})}
 });
 app.post("/api/accounts/:id/connect",async(q,s)=>{const a=registry.get(q.params.id);if(!a)return s.status(404).json({error:"Account not found"});try{await start(a);s.json({ok:true})}catch(e){s.status(500).json({error:e.message})}});
 app.post("/api/accounts/:id/disconnect",async(q,s)=>{const a=registry.get(q.params.id);if(!a)return s.status(404).json({error:"Account not found"});try{if(a.sock)await a.sock.logout();a.sock=null;a.connected=false;a.connecting=false;a.qr=null;s.json({ok:true})}catch(e){s.status(500).json({error:e.message})}});
