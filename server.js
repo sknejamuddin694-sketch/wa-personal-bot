@@ -72,4 +72,12 @@ app.get("/send",async(q,s)=>{
 });
 io.on("connection",socket=>{socket.emit("accounts",[...registry.values()].map(publicAccount));for(const a of registry.values())socket.emit("qr",{accountId:a.id,qr:a.qr})});
 app.get("*",(_q,s)=>s.sendFile(path.join(__dirname,"public","index.html")));
-server.listen(PORT,HOST,()=>console.log("WA Control Panel listening on "+HOST+":"+PORT));
+server.listen(PORT,HOST,()=>{
+ console.log("WA Control Panel listening on "+HOST+":"+PORT);
+ // Restore WhatsApp sessions after a process restart when auth files are present.
+ setTimeout(()=>{
+  for(const a of registry.values()){
+   start(a).catch(e=>log(a,"Session restore failed: "+e.message));
+  }
+ },3000);
+});
