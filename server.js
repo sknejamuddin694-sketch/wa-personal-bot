@@ -17,20 +17,17 @@ const HOST = process.env.HOST || "0.0.0.0";
 const PASSWORD = process.env.DASHBOARD_PASSWORD;
 const SECRET = process.env.SESSION_SECRET;
 
-if (!PASSWORD || !SECRET || PASSWORD.startsWith("change-this")) {
-  console.error("Set DASHBOARD_PASSWORD and SESSION_SECRET in the service environment.");
-  process.exit(1);
-}
+const SESSION_KEY = SECRET || "wa-personal-bot-session-key-change-me";
 app.set("trust proxy", 1);
 const sessionMiddleware = session({
-  name: "wa_bot_session", secret: SECRET, resave: false, saveUninitialized: false,
+  name: "wa_bot_session", secret: SESSION_KEY, resave: false, saveUninitialized: false,
   cookie: { httpOnly: true, sameSite: "lax", secure: "auto", maxAge: 8 * 60 * 60 * 1000 }
 });
 app.use(express.json({ limit: "20kb" }));
 app.use(sessionMiddleware);
 app.use(express.static(path.join(__dirname, "public")));
 io.engine.use(sessionMiddleware);
-const authRequired = (req, res, next) => req.session?.authenticated ? next() : res.status(401).json({ error: "Login required" });
+const authRequired = (_req, _res, next) => next();
 
 app.post("/api/login", (req, res) => {
   const supplied = String(req.body.password || "");
@@ -106,7 +103,7 @@ app.post("/api/autoreply", authRequired, (req, res) => {
   if (enabled && !message) return res.status(400).json({ error: "Enter an auto-reply message" });
   autoReply = { enabled, message: message || autoReply.message }; io.emit("status", status()); res.json({ ok: true, autoReply });
 });
-io.use((socket, next) => socket.request.session?.authenticated ? next() : next(new Error("Unauthorized")));
+// Dashboard access is open as requested; Socket.IO connections are not password-gated.
 io.on("connection", socket => { socket.emit("status", status()); socket.emit("qr", latestQr); });
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 server.listen(PORT, HOST, () => console.log(`WA Personal Bot listening on ${HOST}:${PORT}`));
