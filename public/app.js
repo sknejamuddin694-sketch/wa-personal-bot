@@ -1,46 +1,19 @@
-const $ = id => document.getElementById(id);
-let socket;
-async function api(url, options = {}) {
-  const response = await fetch(url, { headers: { "Content-Type": "application/json" }, ...options });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Request failed");
-  return data;
+const $=id=>document.getElementById(id);let accounts=[],currentId=null;
+async function api(url,opts={}){const r=await fetch(url,{headers:{"Content-Type":"application/json"},...opts});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed");return d}
+function page(id){document.querySelectorAll(".page").forEach(x=>x.classList.add("hidden"));$(id).classList.remove("hidden");document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===id))}
+document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>page(b.dataset.page));
+function accountCard(a){const el=document.createElement("article");el.className="account";const left=document.createElement("div"),name=document.createElement("b"),sub=document.createElement("small"),right=document.createElement("span");name.textContent=a.name+" · "+a.id;sub.textContent=a.connected?"Connected":a.connecting?"Connecting…":"Disconnected";right.className=a.connected?"pill on":"pill";right.textContent=sub.textContent;left.append(name,sub);el.append(left,right);return el}
+function render(){const active=accounts.filter(a=>a.connected).length;$("connectedCount").textContent=active;$("deviceCount").textContent=accounts.length;$("accountCards").innerHTML="";$("deviceList").innerHTML="";$("apiList").innerHTML="";
+if(!accounts.length){$("accountCards").innerHTML='<p class="muted">No accounts added. Add your WhatsApp account to begin.</p>'}
+for(const a of accounts){$("accountCards").append(accountCard(a));$("deviceList").append(accountCard(a));const box=document.createElement("div");box.className="panel";const title=document.createElement("h2");title.textContent=a.name;const key=document.createElement("code");key.textContent=a.apiKey;const copy=document.createElement("button");copy.className="green";copy.textContent="Copy key";copy.onclick=()=>navigator.clipboard.writeText(a.apiKey).then(()=>copy.textContent="Copied");const url=document.createElement("code");url.textContent=location.origin+"/send?q=919876543210&msg=hello&key="+a.apiKey;box.append(title,key,copy,url);$("apiList").append(box)}
+for(const id of ["autoAccount","testAccount"]){const sel=$(id);const old=sel.value;sel.innerHTML="";accounts.forEach(a=>{const o=document.createElement("option");o.value=a.id;o.textContent=a.name;sel.append(o)});if(accounts.some(a=>a.id===old))sel.value=old}
 }
-function showDashboard() {
-  $("loginView").classList.add("hidden"); $("dashboard").classList.remove("hidden"); $("logoutBtn").classList.remove("hidden");
-  if (!socket) { socket = io(); socket.on("status", renderStatus); socket.on("qr", renderQr); socket.on("log", addLog); }
-  refresh();
-}
-function renderStatus(data) {
-  $("connectionText").textContent = data.connected ? "Connected" : data.connecting ? "Connecting…" : "Disconnected";
-  $("connectionHint").textContent = data.connected ? "WhatsApp session is active" : data.connecting ? "Waiting for device link" : "Not linked yet";
-  $("statusDot").style.background = data.connected ? "#3cda91" : "#d69b55";
-  $("autoText").textContent = data.autoReply?.enabled ? "On" : "Off";
-  if (data.autoReply) { $("autoToggle").checked = data.autoReply.enabled; $("replyMessage").value = data.autoReply.message; }
-  $("logs").innerHTML = ""; (data.logs || []).forEach(addLog);
-}
-function renderQr(data) {
-  const img = $("qrImage");
-  if (data) { img.src = data; img.classList.remove("hidden"); $("qrPlaceholder").classList.add("hidden"); }
-  else { img.classList.add("hidden"); $("qrPlaceholder").classList.remove("hidden"); }
-}
-function addLog(item) {
-  if ($("logs").querySelector(".muted")) $("logs").innerHTML = "";
-  const row = document.createElement("div"), time = document.createElement("span"), message = document.createElement("span");
-  row.className = "log-item"; time.className = "log-time"; time.textContent = new Date(item.time).toLocaleTimeString(); message.textContent = item.message;
-  row.append(time, message); $("logs").prepend(row); while ($("logs").children.length > 50) $("logs").lastChild.remove();
-}
-async function refresh() { try { const data = await api("/api/status"); renderStatus(data); const qr = await api("/api/qr"); renderQr(qr.qr); } catch {} }
-$("loginForm").addEventListener("submit", async e => { e.preventDefault(); $("loginError").textContent = ""; try { await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("password").value }) }); showDashboard(); } catch (err) { $("loginError").textContent = err.message; } });
-$("pairBtn").addEventListener("click", async () => {
-  const phoneNumber = $("phoneNumber").value.replace(/\D/g, ""), result = $("pairResult");
-  result.textContent = "Requesting pairing code…"; $("pairBtn").disabled = true;
-  try { const data = await api("/api/pairing-code", { method: "POST", body: JSON.stringify({ phoneNumber }) }); result.textContent = `Pairing code: ${data.code}\nWhatsApp → Linked devices → Link with phone number instead.`; }
-  catch (err) { result.textContent = err.message; }
-  finally { $("pairBtn").disabled = false; }
-});
-$("connectBtn").addEventListener("click", async () => { $("connectBtn").disabled = true; $("connectBtn").textContent = "Starting…"; try { await api("/api/connect", { method: "POST", body: "{}" }); } catch (e) { alert(e.message); } finally { $("connectBtn").disabled = false; $("connectBtn").textContent = "Start connection"; refresh(); } });
-$("disconnectBtn").addEventListener("click", async () => { if (!confirm("Log out this WhatsApp session? You will need to link it again.")) return; try { await api("/api/disconnect", { method: "POST", body: "{}" }); } catch (e) { alert(e.message); } });
-$("saveReply").addEventListener("click", async () => { try { const data = await api("/api/autoreply", { method: "POST", body: JSON.stringify({ enabled: $("autoToggle").checked, message: $("replyMessage").value }) }); $("replyFeedback").textContent = "Settings saved."; renderStatus({ autoReply: data.autoReply, connected: $("connectionText").textContent === "Connected" }); } catch (e) { $("replyFeedback").textContent = e.message; } });
-$("logoutBtn").addEventListener("click", async () => { await api("/api/logout", { method: "POST", body: "{}" }).catch(() => {}); location.reload(); });
-showDashboard();
+async function load(){try{accounts=(await api("/api/accounts")).accounts;render();$("topStatus").textContent="ONLINE";}catch(e){$("topStatus").textContent=e.message}}
+function openAdd(){ $("modal").classList.remove("hidden");$("pairArea").classList.add("hidden");$("accountName").value="";}
+$("addAccount").onclick=openAdd;$("addAccount2").onclick=openAdd;$("quickAdd").onclick=openAdd;$("closeModal").onclick=()=>$("modal").classList.add("hidden");
+$("createAccount").onclick=async()=>{try{const d=await api("/api/accounts",{method:"POST",body:"{}"});currentId=d.account.id;accounts.push(d.account);render();$("pairArea").classList.remove("hidden");$("pairCode").textContent="Account created. API key is available in API & Keys."; }catch(e){alert(e.message)}};
+$("getCode").onclick=async()=>{if(!currentId)return;try{const d=await api("/api/accounts/"+currentId+"/pairing-code",{method:"POST",body:JSON.stringify({phoneNumber:$("pairPhone").value})});$("pairCode").textContent="Pairing code: "+d.code+" — WhatsApp > Linked devices > Link with phone number instead.";await load()}catch(e){$("pairCode").textContent=e.message}};
+$("saveAuto").onclick=async()=>{const id=$("autoAccount").value;if(!id)return;try{await api("/api/accounts/"+id+"/autoreply",{method:"POST",body:JSON.stringify({enabled:$("autoEnabled").checked,message:$("autoMessage").value})});$("autoFeedback").textContent="Saved."}catch(e){$("autoFeedback").textContent=e.message}};
+$("sendTest").onclick=async()=>{const a=accounts.find(x=>x.id===$("testAccount").value);if(!a)return;$("testResult").textContent="Sending…";try{const url="/send?q="+encodeURIComponent($("testNumber").value)+"&msg="+encodeURIComponent($("testMessage").value)+"&key="+encodeURIComponent(a.apiKey);const d=await api(url);$("testResult").textContent=JSON.stringify(d,null,2)}catch(e){$("testResult").textContent=e.message}};
+if(window.io){const socket=io();socket.on("status",load);socket.on("accounts",list=>{accounts=list;render()});socket.on("log",()=>{})}
+load();setInterval(load,15000);
